@@ -100,6 +100,53 @@ class AutenticacionControllerTest {
     }
 
     @Test
+    void cambiarPasswordRenuevaLaSesionYLaNuevaSirveParaEntrar() throws Exception {
+        when(usuariosClient.crear(any())).thenReturn(ANA);
+        when(usuariosClient.buscarActivo(7L)).thenReturn(Optional.of(ANA));
+        when(usuariosClient.buscarActivoPorEmail("ana@itch.edu.mx")).thenReturn(Optional.of(ANA));
+        MvcResult registro = mvc.perform(post("/api/v1/auth/registro").contentType(MediaType.APPLICATION_JSON).content(REGISTRO))
+                .andExpect(status().isCreated()).andReturn();
+        String access = campo(registro.getResponse().getContentAsString(), "accessToken");
+        Cookie refreshAnterior = registro.getResponse().getCookie(RefreshCookie.NOMBRE);
+
+        mvc.perform(put("/api/v1/auth/password").header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"passwordActual":"contrasena-segura","passwordNueva":"otra-contrasena"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(cookie().value(RefreshCookie.NOMBRE, not(refreshAnterior.getValue())));
+
+        mvc.perform(post("/api/v1/auth/refresh").cookie(refreshAnterior)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"ana@itch.edu.mx","password":"otra-contrasena"}
+                                """))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void cambiarPasswordPideSesionYValidaLaNueva() throws Exception {
+        String cuerpo = """
+                {"passwordActual":"contrasena-segura","passwordNueva":"corta"}
+                """;
+        mvc.perform(put("/api/v1/auth/password").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isUnauthorized());
+
+        when(usuariosClient.crear(any())).thenReturn(ANA);
+        MvcResult registro = mvc.perform(post("/api/v1/auth/registro").contentType(MediaType.APPLICATION_JSON).content(REGISTRO))
+                .andReturn();
+        String access = campo(registro.getResponse().getContentAsString(), "accessToken");
+        mvc.perform(put("/api/v1/auth/password").header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detalles[0].campo").value("passwordNueva"));
+    }
+
+    @Test
     void refreshSinCookieResponde401() throws Exception {
         mvc.perform(post("/api/v1/auth/refresh"))
                 .andExpect(status().isUnauthorized())

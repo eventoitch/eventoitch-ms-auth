@@ -2,6 +2,7 @@ package mx.edu.itch.eventoitch.autenticacion.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import mx.edu.itch.eventoitch.autenticacion.dto.CambioPasswordRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.CredencialRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.LoginRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.RefreshRequest;
@@ -40,7 +41,7 @@ public class AutenticacionController {
     private final RefreshCookie refreshCookie;
 
     /**
-     * Autorregistro como ESTUDIANTE o INVITADO; los demás tipos los crea un administrador. Crea el usuario
+     * Autorregistro como ESTUDIANTE; los demás tipos los crea un administrador. Crea el usuario
      * en ms-usuarios y devuelve la sesión ya abierta, para no obligar a hacer login después. Público.
      *
      * @param request datos del usuario y contraseña
@@ -120,6 +121,24 @@ public class AutenticacionController {
      *         dado de baja
      * @throws mx.edu.itch.eventoitch.autenticacion.exception.ServicioNoDisponibleException si ms-usuarios no responde
      */
+    /**
+     * Cambia la contraseña del usuario de la sesión, verificando la actual. Devuelve una sesión nueva (access
+     * token y cookie del refresh) y cierra la de cualquier otro dispositivo. Requiere access token.
+     *
+     * @param usuario identidad extraída del access token
+     * @param request contraseña actual y nueva
+     * @return 200 con el access token nuevo y la cookie del refresh rotado
+     * @throws mx.edu.itch.eventoitch.autenticacion.exception.SolicitudInvalidaException si la contraseña actual no
+     *         coincide o la nueva es igual a la actual
+     * @throws CredencialesInvalidasException si el usuario fue dado de baja
+     * @throws mx.edu.itch.eventoitch.autenticacion.exception.ServicioNoDisponibleException si ms-usuarios no responde
+     */
+    @PutMapping("/password")
+    public ResponseEntity<SesionResponse> cambiarPassword(@AuthenticationPrincipal UsuarioAutenticado usuario,
+                                                          @Valid @RequestBody CambioPasswordRequest request) {
+        return conSesion(autenticacionService.cambiarPassword(usuario.usuarioId(), request));
+    }
+
     @PutMapping("/credenciales")
     @PreAuthorize("hasRole('ADMINISTRADOR')")
     public ResponseEntity<Void> asignarCredencial(@Valid @RequestBody CredencialRequest request) {

@@ -1,5 +1,6 @@
 package mx.edu.itch.eventoitch.autenticacion.service;
 
+import mx.edu.itch.eventoitch.autenticacion.dto.CambioPasswordRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.CredencialRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.LoginRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.RefreshRequest;
@@ -13,8 +14,8 @@ import mx.edu.itch.eventoitch.autenticacion.dto.TokenResponse;
 public interface AutenticacionService {
 
     /**
-     * Crea el usuario en ms-usuarios, guarda sus credenciales y abre su sesión. Solo se permite
-     * autorregistro como ESTUDIANTE o INVITADO; los demás tipos los asigna un administrador.
+     * Crea el usuario en ms-usuarios como ESTUDIANTE, guarda sus credenciales y abre su sesión. Los demás
+     * tipos (INVITADO, DOCENTE, ORGANIZADOR, ADMINISTRADOR) los da de alta un administrador.
      *
      * @throws mx.edu.itch.eventoitch.autenticacion.exception.SolicitudInvalidaException  si el tipo no admite autorregistro
      * @throws mx.edu.itch.eventoitch.autenticacion.exception.ConflictoException          si el usuario ya existe activo
@@ -55,4 +56,16 @@ public interface AutenticacionService {
      * Invalida el refresh token vigente. El access token sigue siendo válido hasta que expire.
      */
     void cerrarSesion(Long usuarioId);
+
+    /**
+     * Cambia la contraseña del propio usuario tras verificar la actual, y abre una sesión nueva: la del
+     * dispositivo que hizo el cambio sigue, y cualquier otra queda cerrada (su refresh deja de servir).
+     *
+     * @throws mx.edu.itch.eventoitch.autenticacion.exception.SolicitudInvalidaException si la contraseña actual no
+     *         coincide o la nueva es igual a la actual
+     * @throws mx.edu.itch.eventoitch.autenticacion.exception.CredencialesInvalidasException si el usuario no tiene
+     *         credencial o fue dado de baja
+     * @throws mx.edu.itch.eventoitch.autenticacion.exception.ServicioNoDisponibleException si ms-usuarios no responde
+     */
+    TokenResponse cambiarPassword(Long usuarioId, CambioPasswordRequest request);
 }
