@@ -4,6 +4,7 @@ import io.jsonwebtoken.JwtException;
 import mx.edu.itch.eventoitch.autenticacion.client.NuevoUsuarioRemoto;
 import mx.edu.itch.eventoitch.autenticacion.client.UsuarioRemoto;
 import mx.edu.itch.eventoitch.autenticacion.client.UsuariosClient;
+import mx.edu.itch.eventoitch.autenticacion.dto.CambioPasswordRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.CredencialRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.LoginRequest;
 import mx.edu.itch.eventoitch.autenticacion.dto.RefreshRequest;
@@ -26,12 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
-import java.util.Set;
 
 @Service
 public class AutenticacionServiceImpl implements AutenticacionService {
 
-    private static final Set<TipoUsuario> TIPOS_AUTORREGISTRO = Set.of(TipoUsuario.ESTUDIANTE, TipoUsuario.INVITADO);
+    private static final TipoUsuario TIPO_AUTORREGISTRO = TipoUsuario.ESTUDIANTE;
     private static final String TIPO_TOKEN = "Bearer";
     private static final String CREDENCIALES_INVALIDAS = "Usuario o contraseña incorrectos";
     private static final String SESION_INVALIDA = "La sesión no es válida; inicie sesión de nuevo";
@@ -54,8 +54,8 @@ public class AutenticacionServiceImpl implements AutenticacionService {
     @Override
     @Transactional
     public TokenResponse registrar(RegistroRequest request) {
-        if (!TIPOS_AUTORREGISTRO.contains(request.tipoUsuario())) {
-            throw new SolicitudInvalidaException("Solo se permite el registro como ESTUDIANTE o INVITADO");
+        if (request.tipoUsuario() != null && request.tipoUsuario() != TIPO_AUTORREGISTRO) {
+            throw new SolicitudInvalidaException("Solo se permite el autorregistro como ESTUDIANTE");
         }
         UsuarioRemoto usuario = usuariosClient.crear(aNuevoUsuario(request));
 
@@ -108,6 +108,22 @@ public class AutenticacionServiceImpl implements AutenticacionService {
     @Transactional
     public void cerrarSesion(Long usuarioId) {
         repository.findByUsuarioId(usuarioId).ifPresent(credencial -> credencial.setTokenActivo(null));
+    }
+
+    @Override
+    @Transactional
+    public TokenResponse cambiarPassword(Long usuarioId, CambioPasswordRequest request) {
+        Credencial credencial = repository.findByUsuarioId(usuarioId)
+                .orElseThrow(() -> new CredencialesInvalidasException(SESION_INVALIDA));
+        if (!passwordEncoder.matches(request.passwordActual(), credencial.getPasswordHash())) {
+            throw new SolicitudInvalidaException("La contraseña actual no es correcta");
+        }
+        if (request.passwordActual().equals(request.passwordNueva())) {
+            throw new SolicitudInvalidaException("La contraseña nueva debe ser distinta de la actual");
+        }
+        UsuarioRemoto usuario = usuarioVigente(credencial, SESION_INVALIDA);
+        credencial.setPasswordHash(passwordEncoder.encode(request.passwordNueva()));
+        return abrirSesion(credencial, usuario.tipoUsuario());
     }
 
     /**
@@ -176,7 +192,7 @@ public class AutenticacionServiceImpl implements AutenticacionService {
 
     private NuevoUsuarioRemoto aNuevoUsuario(RegistroRequest request) {
         return new NuevoUsuarioRemoto(request.nombre(), request.apellidos(), request.numeroControl(),
-                request.email(), request.telefono(), request.tipoUsuario());
+                request.email(), request.telefono(), TIPO_AUTORREGISTRO);
     }
 
     private static String normalizar(String email) {

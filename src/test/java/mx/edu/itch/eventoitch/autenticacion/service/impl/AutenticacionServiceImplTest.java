@@ -28,6 +28,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
+import mx.edu.itch.eventoitch.autenticacion.client.NuevoUsuarioRemoto;
+import mx.edu.itch.eventoitch.autenticacion.dto.CambioPasswordRequest;
+import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -78,6 +81,61 @@ class AutenticacionServiceImplTest {
         assertThatThrownBy(() -> service.registrar(registro(TipoUsuario.ADMINISTRADOR)))
                 .isInstanceOf(SolicitudInvalidaException.class);
         verify(usuariosClient, never()).crear(any());
+    }
+
+    @Test
+    void registroSinTipoCreaUnEstudiante() {
+        when(usuariosClient.crear(any())).thenReturn(new UsuarioRemoto(7L, "ana@itch.edu.mx", "ESTUDIANTE", null));
+        when(repository.findByUsuarioId(7L)).thenReturn(Optional.empty());
+
+        service.registrar(registro(null));
+
+        ArgumentCaptor<NuevoUsuarioRemoto> enviado = ArgumentCaptor.forClass(NuevoUsuarioRemoto.class);
+        verify(usuariosClient).crear(enviado.capture());
+        assertThat(enviado.getValue().tipoUsuario()).isEqualTo(TipoUsuario.ESTUDIANTE);
+    }
+
+    @Test
+    void registroComoInvitadoYaNoSePermite() {
+        assertThatThrownBy(() -> service.registrar(registro(TipoUsuario.INVITADO)))
+                .isInstanceOf(SolicitudInvalidaException.class)
+                .hasMessage("Solo se permite el autorregistro como ESTUDIANTE");
+        verify(usuariosClient, never()).crear(any());
+    }
+
+    @Test
+    void cambiarPasswordGuardaLaNuevaYAbreUnaSesionNueva() {
+        String refreshAnterior = abrirSesionInicial();
+        when(repository.findByUsuarioId(7L)).thenReturn(Optional.of(credencial));
+        when(usuariosClient.buscarActivo(7L)).thenReturn(Optional.of(new UsuarioRemoto(7L, "ana@itch.edu.mx", "ESTUDIANTE", null)));
+
+        TokenResponse sesion = service.cambiarPassword(7L, new CambioPasswordRequest(PASSWORD, "nueva-contrasena"));
+
+        assertThat(encoder.matches("nueva-contrasena", credencial.getPasswordHash())).isTrue();
+        assertThat(credencial.getTokenActivo())
+                .isEqualTo(HashTokens.sha256(sesion.refreshToken()))
+                .isNotEqualTo(HashTokens.sha256(refreshAnterior));
+        assertThat(jwtService.validarAccess(sesion.accessToken()).rol()).isEqualTo("ESTUDIANTE");
+    }
+
+    @Test
+    void cambiarPasswordConLaActualIncorrectaNoCambiaNada() {
+        String hashAnterior = credencial.getPasswordHash();
+        when(repository.findByUsuarioId(7L)).thenReturn(Optional.of(credencial));
+
+        assertThatThrownBy(() -> service.cambiarPassword(7L, new CambioPasswordRequest("equivocada", "nueva-contrasena")))
+                .isInstanceOf(SolicitudInvalidaException.class)
+                .hasMessage("La contraseña actual no es correcta");
+        assertThat(credencial.getPasswordHash()).isEqualTo(hashAnterior);
+    }
+
+    @Test
+    void cambiarPasswordPorLaMismaNoSePermite() {
+        when(repository.findByUsuarioId(7L)).thenReturn(Optional.of(credencial));
+
+        assertThatThrownBy(() -> service.cambiarPassword(7L, new CambioPasswordRequest(PASSWORD, PASSWORD)))
+                .isInstanceOf(SolicitudInvalidaException.class)
+                .hasMessage("La contraseña nueva debe ser distinta de la actual");
     }
 
     @Test
